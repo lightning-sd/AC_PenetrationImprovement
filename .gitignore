@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+artifacts/
+backups/
+*.dll
+*.pdb
+*.log
+*.cfg
+.vs/
+
