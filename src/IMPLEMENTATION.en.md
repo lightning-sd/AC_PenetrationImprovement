@@ -1,6 +1,6 @@
 # Implementation details (1.0.0)
 
-[简体中文](IMPLEMENTATION.md) | English
+English | [简体中文](IMPLEMENTATION.md)
 
 Plugin.cs in this directory is the authoritative implementation. All runtime code, including the three front-clipping helper types, is contained in that file. Public-release preparation changed naming, versioning, log text, and build layout. Region formulas, state conditions, cache lifetimes, and default parameters were retained from the preceding source.
 
