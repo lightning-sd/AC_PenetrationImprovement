@@ -30,10 +30,9 @@ Aicomi 的部分原生 H 动画会将男性器官末端约束在女性身体的�
 ## 安装与使用
 
 1. 确认游戏已满足上述环境依赖。
-2. 关闭游戏，将旧版本插件 DLL 移出 `BepInEx/plugins`（包括其子目录），确保只安装一份本插件。
-3. 将安装包中的 `AC_PenetrationImprovement.dll` 放入 `BepInEx/plugins`。
-4. 启动游戏，打开 BepInEx Configuration Manager，在面板中找到 `AC_PenetrationImprovement`。面板快捷键由配置管理器决定。
-5. 进入 H 动画后，根据实际表现调整下面的选项。
+2. 关闭游戏，将安装包中的 `AC_PenetrationImprovement.dll` 放入 `BepInEx/plugins`。若 `BepInEx/plugins` 内有本插件的旧版 DLL，请将其移出 `BepInEx/plugins`（包括其子目录），确保只安装一份本插件。
+3. 启动游戏，打开 BepInEx Configuration Manager，在面板中找到 `AC_PenetrationImprovement`。面板快捷键由配置管理器决定。
+4. 进入 H 动画后，根据实际表现调整下面的选项。
 
 ## 配置界面
 
