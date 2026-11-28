@@ -2,7 +2,7 @@
 
 English | [简体中文](THIRD_PARTY_NOTICES.cn.md)
 
-The front-end mesh clipping functionality references and ports code from AC_KeepLength by lelin133. The relevant types are SouM38FrontClipDisplay, SouM38ClipMesh, and SouM38PlaneClip in Plugin.cs. Its MIT license is reproduced below.
+The front-end mesh clipping functionality references and ports code from AC_KeepLength by lelin133. Its MIT license is reproduced below.
 
 Region corrections and 3P resource normalization retain algorithmic origins from the earlier SVS Penetration Improvement porting work. The local materials currently available do not include that source's full license. This notice does not grant a new license for that source or for the project as a whole; the maintainer needs to confirm the applicable terms before public distribution. BepInEx, Harmony, Il2CppInterop, and game assemblies are external build dependencies and are not distributed in the source package.
 
