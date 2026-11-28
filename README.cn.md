@@ -1,6 +1,6 @@
 # AC_PenetrationImprovement
 
-简体中文 | [English](README.en.md)
+简体中文 | [English](README.md)
 
 Aicomi 的 BepInEx 6 IL2CPP 插件，版本 **1.0.0**。
 
