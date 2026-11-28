@@ -1,6 +1,6 @@
 # Development history
 
-[简体中文](HISTORY.md) | English
+English | [简体中文](HISTORY.md)
 
 Public releases start at **1.0.0**. This document consolidates the pre-release README and CHANGELOG files by topic, preserving the reasons behind the design decisions. Current behavior is described in README.en.md and src/IMPLEMENTATION.en.md. Experimental version numbers are not used as public release numbers.
 
