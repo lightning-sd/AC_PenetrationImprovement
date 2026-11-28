@@ -2,7 +2,7 @@
 
 简体中文 | [English](THIRD_PARTY_NOTICES.en.md)
 
-前端网格裁切功能参考并移植自 AC_KeepLength（lelin133）。相关类型为 Plugin.cs 中的 SouM38FrontClipDisplay、SouM38ClipMesh 和 SouM38PlaneClip。保留其 MIT 许可如下。
+前端网格裁切功能参考并移植自 AC_KeepLength（lelin133）。保留其 MIT 许可如下。
 
 区域修正和 3P 资源正规化沿用了早期 SVS Penetration Improvement 移植工作的算法来源。当前本地资料未提供该来源的完整许可，本文不为该来源或整个项目另行授予许可；公开分发前需由维护者确认其许可条件。BepInEx、Harmony、Il2CppInterop 和游戏程序集为外部构建依赖，不随源码包分发。
 
