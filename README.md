@@ -30,10 +30,9 @@ The plugin builds on the approach used by SVS_PenetrationImprovement for the pre
 ## Installation and use
 
 1. Make sure the requirements above are met.
-2. Close the game and move any older plugin DLL out of `BepInEx/plugins`, including its subfolders. Keep only one installed copy.
-3. Copy `AC_PenetrationImprovement.dll` from the release package into `BepInEx/plugins`.
-4. Start the game, open BepInEx Configuration Manager, and find `AC_PenetrationImprovement`. The panel shortcut is determined by your configuration manager.
-5. Enter an H animation and adjust the settings below as needed.
+2. Close the game and copy `AC_PenetrationImprovement.dll` from the release package into `BepInEx/plugins`. If there is any older DLL of this plugin in `BepInEx/plugins`, Please move it out of `BepInEx/plugins`, including its subfolders. Keep only one installed copy.
+3. Start the game, open BepInEx Configuration Manager, and find `AC_PenetrationImprovement`. The panel shortcut is determined by your configuration manager.
+4. Enter an H animation and adjust the settings below as needed.
 
 ## Settings
 
