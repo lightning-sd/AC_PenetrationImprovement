@@ -1,6 +1,6 @@
 # Third-party notices
 
-English | [简体中文](THIRD_PARTY_NOTICES.md)
+English | [简体中文](THIRD_PARTY_NOTICES.cn.md)
 
 The front-end mesh clipping functionality references and ports code from AC_KeepLength by lelin133. The relevant types are SouM38FrontClipDisplay, SouM38ClipMesh, and SouM38PlaneClip in Plugin.cs. Its MIT license is reproduced below.
 
