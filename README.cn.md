@@ -36,6 +36,8 @@ Aicomi 的部分原生 H 动画会将男性器官末端约束在女性身体的�
 
 ## 配置界面
 
+![UI](figures/UI.png)
+
 `General > Enable Plugin` 是总开关，默认开启。
 
 以下三个分组分别控制对应目标：Vagina Penetration（阴道）、Anal Penetration（肛门）、Mouth Penetration（口腔）。
