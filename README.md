@@ -36,6 +36,8 @@ The plugin builds on the approach used by SVS_PenetrationImprovement for the pre
 
 ## Settings
 
+![UI](figures/UI.png)
+
 `General > Enable Plugin` is the master switch and is enabled by default.
 
 The three sections—Vagina Penetration, Anal Penetration, and Mouth Penetration—control their respective targets.
