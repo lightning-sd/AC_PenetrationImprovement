@@ -1,6 +1,6 @@
 # AC_PenetrationImprovement
 
-[简体中文](README.md) | English
+English | [简体中文](README.md)
 
 A BepInEx 6 IL2CPP plugin for Aicomi. Version **1.0.0**.
 
