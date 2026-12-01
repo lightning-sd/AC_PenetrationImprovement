@@ -99,11 +99,21 @@ SouM38FrontClipDisplay 从男性 Human.gameObject 调用 GetComponentsInChildren
 
 ## sou_m_41 与状态恢复
 
-PostIkAxialRollState 单独保存翻转前根部四元数，追加 nativeRotation * Quaternion.Euler(0,0,180)。下次 LookAt Prefix 先恢复，使女性 IK 消费的男性目标不带该显示翻转。并非通过冻结女性全身骨骼实现。
+sou_m_41 的轴向保持在 IKProcAgain.LateUpdate 后执行。Idle 专属 180° 滚转已删除；有效 Clip 的权重阈值为 0.0001。开启插件的配置回调只记录待启动标记，不操作 Unity 骨骼；下一次 Post-IK 消费该标记，若当前为 sou_m_41 且 LoopType=-1，立即以固定参考 (0,0,0,1) 启动保持。之后每帧使用上一帧输出，直到 LoopType 变为其他已知值或退出资源。其他已知 LoopType → -1 的启动条件继续保留。
+
+当前测试版固定使用父级局部坐标系中的单位四元数 (0,0,0,1) 作为轴向参考，已移除进入 sou_m_41 时自动采集最终可见旋转的逻辑。退出资源、骨骼/父骨骼变化、离场清理或关闭总开关时清除运行中的逐帧保持状态；固定参考本身不变。
+
+从其他动画直接进入 sou_m_41 且第一个可读 LoopType 为 -1 时，也会立即启动固定参考保持。实现上以新资源会话的首次已知 LoopType 观测识别，骨架重建或离场清理后也可重新启动；同帧的插件开启、LoopType 切换、资源进入条件合并为一次初始化，后续不会每帧重置参考。
+
+在同一次 sou_m_41 会话内，检测到任意已知非 -1 LoopType → -1，立即在该帧从固定单位四元数参考提取轴向朝向；后续使用上一帧输出作为参考。该过程采用 AC_KeepLength 的 RollPolicy.TransportTwist 思路：从 inverse(reference)*native 中分解本地 Z twist，再从 native 右乘移除它。仅更改绕当前指向轴的旋转，保留每帧 native 的 forward 和父级运动；不直接复制参考的 X/Y，也不将 Euler Z 固定为某个数值。反向指向使用参考 up 轴确定回退分支。保持期间不再额外叠加 Idle 180°，直到 LoopType 变为其他已知值或退出资源。旧的 OrgasmM_OUT/Drop、LookAt 目标丢失及 LoopType 跳帧保护已移除。
+
+PostIkAxialRollState 保存显示修正前后的根部旋转。下次 LookAt Prefix 仅在当前旋转仍等于上次写入值时恢复快照，避免覆盖刚更新的原生动画输入；女性 IK 消费的目标不携带该显示层改动。每个实例每帧只执行一次显示修正，防止多个 IKProcAgain 重复调用。
+
+任一有效女性 Clip 含大小写敏感的 D_ 时，轴向参考保持不写入旋转。阻断期间继续追踪 LoopType，但冻结上一帧保持参考；D_ 消失且仍处于同一次 -1 时，恢复轴向保持。读不到有效 Clip 时也不写入轴向保持修正。该阻断不改变通用阴道分支的既有处理。
 
 FrameState 按 LookAt 实例记录目标、helper、男性旋转/缩放和长度端点快照；这些数据只属于当前连续求解过程，不能跨离场间隔重新写回。
 
-LastLookAtPrefixFrameByInstance 记录参与帧。IKProcAgain 后清理本帧未参与的实例并标记重返时需要原生稳定帧。如果缺席期间连 IKProcAgain 都未运行，重返 Prefix 用帧间隔或 Transform 身份变化检测残留，直接丢弃旧快照，不恢复旧四元数，并让游戏独立求解一帧。资源/LoopType 切换还有独立稳定帧保护。
+LastLookAtPrefixFrameByInstance 记录参与帧。IKProcAgain 后清理本帧未参与的实例并标记重返时需要原生稳定帧。如果缺席期间连 IKProcAgain 都未运行，重返 Prefix 用帧间隔或 Transform 身份变化检测残留，直接丢弃旧快照，不恢复旧四元数，并让游戏独立求解一帧。其他动作既有的长度分支切换保护继续保留。
 
 Unity 场景通过签名轮询检测；未采用 UnityAction 场景事件，以避开此 IL2CPP 环境的委托兼容问题。
 
