@@ -4,6 +4,7 @@ using System.Collections;
 using System.Reflection;
 using N3 = System.Numerics.Vector3;
 using N4 = System.Numerics.Vector4;
+using NQ = System.Numerics.Quaternion;
 using UObj = UnityEngine.Object;
 using BepInEx;
 using BepInEx.Configuration;
@@ -113,10 +114,12 @@ public sealed class Plugin : BasePlugin
     // resident; that state must not be restored when a male actor later reappears.
     static readonly Dictionary<int, int> LastLookAtPrefixFrameByInstance = new();
     static readonly HashSet<int> NativeSettleRequiredLookAtInstances = new();
-    // A resource ID can change one frame before the native LookAt pose has settled.  This
-    // records a sou_m_41 entry frame so its cosmetic post-IK roll is not applied to the
-    // outgoing pose.
-    static readonly HashSet<int> SouM41TransitionSettleFrames = new();
+    // Test reference is fixed at local identity (x=0,y=0,z=0,w=1), not sampled on entry.
+    // Rolling output remains in the bone's parent space and preserves native pointing.
+    static readonly NQ SouM41DefaultAxialReference = new NQ(0f, 0f, 0f, 1f);
+    // Configuration callbacks only enqueue work; Unity transforms are touched after IK.
+    static volatile bool SouM41EnableStartPending;
+    static readonly Dictionary<int, SouM41AxialReferenceState> SouM41AxialReferences = new();
     // Temporary sou_m_38 renderer replacements. The original mesh is restored on any
     // resource/scene transition so this visual-only fix cannot affect another pose.
     static readonly Dictionary<int, SouM38FrontClipDisplay> SouM38FrontClips = new();
@@ -360,6 +363,9 @@ public sealed class Plugin : BasePlugin
                     // Record them in a dedicated map; do not feed them into the 3P-only map.
                     if (IsStandardAnimationResourceKey(st))
                     {
+                        if (!AnimationResourceByInstance.TryGetValue(id, out string? oldResource) ||
+                            !string.Equals(oldResource, st, StringComparison.OrdinalIgnoreCase))
+                            SouM41AxialReferences.Remove(id);
                         AnimationResourceByInstance[id] = st;
                         AnimationByInstance.Remove(id);
                         if (detailLogging != null && detailLogging.Value)
@@ -369,6 +375,7 @@ public sealed class Plugin : BasePlugin
                     // Preserve the existing 3P association behavior independently.
                     if (st.StartsWith("3p_m2f_m1_", StringComparison.OrdinalIgnoreCase))
                     {
+                        SouM41AxialReferences.Remove(id);
                         AnimationByInstance[id] = st;
                         AnimationResourceByInstance.Remove(id);
                         if (detailLogging != null && detailLogging.Value)
@@ -702,6 +709,11 @@ public sealed class Plugin : BasePlugin
     {
         masterEnable = Instance.Config.Bind("General", "Enable Plugin", true,
             new ConfigDescription("Enable or disable all plugin corrections.", null, new ConfigurationManagerAttributes { Order = 1000 }));
+        SouM41EnableStartPending = masterEnable.Value;
+        masterEnable.SettingChanged += (_, __) =>
+        {
+            SouM41EnableStartPending = masterEnable.Value;
+        };
 
         vaginaEnable = Instance.Config.Bind("Vagina Penetration", "Enable", true,
             new ConfigDescription("Process only explicitly identified vaginal targets.", null, new ConfigurationManagerAttributes { Order = 100 }));
@@ -776,9 +788,6 @@ public sealed class Plugin : BasePlugin
                 LastLookAtPrefixFrameByInstance[id] = currentFrame;
                 if (currentDanBase != null)
                     LookAtDanBaseByInstance[id] = currentDanBase;
-                if (AnimationResourceByInstance.TryGetValue(id, out string? dormantResource) &&
-                    dormantResource.Equals(SouM41AxialRollAnimationKey, StringComparison.OrdinalIgnoreCase))
-                    SouM41TransitionSettleFrames.Add(id);
                 LogDetailInfo(LogPrefix + $"[DORMANT-LOOKAT] instance={id}; reason={reason}; stateDiscardedWithoutRestore=True; nativeOnlyFrame=True.");
                 return;
             }
@@ -813,12 +822,12 @@ public sealed class Plugin : BasePlugin
                     observedResource.Equals(SouM41AxialRollAnimationKey, StringComparison.OrdinalIgnoreCase);
                 LastObservedAnimationResourceByInstance[id] = observedResource;
 
-                // Set this before the axial-boundary early return: entering sou_m_41 from
-                // tok_m_30/sou_m_38 is both an axial transition and a sou_m_41 entry.
-                if (souM41Entry)
-                    SouM41TransitionSettleFrames.Add(id);
+                if (resourceChanged)
+                    SouM41AxialReferences.Remove(id);
 
-                if (axialBoundary)
+                // Entering sou_m_41 must run its ordinary branch before the visible reference
+                // is captured, including its normal local-Z constraint when a target is active.
+                if (axialBoundary && !souM41Entry)
                 {
                     LastAxialLoopTypeByInstance.Remove(id);
                     LastAxialLoopGateState.Remove(id);
@@ -827,12 +836,11 @@ public sealed class Plugin : BasePlugin
                     return;
                 }
 
-                if (souM41Entry)
-                {
-                    LogDetailInfo(LogPrefix + $"[SOU-M41-TRANSITION] instance={id}; from={previousResource}; to={observedResource}; skipPostIkRollFrame=True; reason=allow-native-LookAt-and-FinalIK-to-settle-before-cosmetic-localZ-180-roll.");
-                    return;
-                }
             }
+
+            if (!AnimationResourceByInstance.TryGetValue(id, out string? souM41Resource) ||
+                !souM41Resource.Equals(SouM41AxialRollAnimationKey, StringComparison.OrdinalIgnoreCase))
+                SouM41AxialReferences.Remove(id);
 
             if (!masterEnable.Value)
             {
@@ -1734,11 +1742,8 @@ public sealed class Plugin : BasePlugin
         }
     }
 
-    // sou_m_41's female Idle arm references the male shaft hierarchy.  Treat any active
-    // female D_ clip as a hard stop: the roll is intended exclusively for the ordinary
-    // (non-D_) clip set, including Idle.  Checking every active layer prevents a blended
-    // D_ state from receiving the cosmetic roll accidentally.
-    static bool HasSexOneCurrentClipOutsideDSeries(out string clipSummary)
+    // Any active D_ clip blocks stable axial holding. Matching remains case-sensitive.
+    static bool HasSexOneCurrentClipAllowingSouM41Hold(out string clipSummary)
     {
         clipSummary = "<unavailable>";
         try
@@ -1780,7 +1785,7 @@ public sealed class Plugin : BasePlugin
                         if (clip == null || clipInfo.weight <= 0.0001f) continue;
                         string clipName = clip.name ?? string.Empty;
                         hasClip = true;
-                        bool isDSeries = clipName.IndexOf("D_", StringComparison.OrdinalIgnoreCase) >= 0;
+                        bool isDSeries = clipName.IndexOf("D_", StringComparison.Ordinal) >= 0;
                         hasDSeriesClip |= isDSeries;
                         clips.Add($"L{layer}:{clipName}(weight={clipInfo.weight:F3};D_={isDSeries})");
                     }
@@ -1800,6 +1805,7 @@ public sealed class Plugin : BasePlugin
             return false;
         }
     }
+
 
     static bool HasDormantLookAtTransformIdentity(int id, Transform? currentDanBase)
     {
@@ -1834,7 +1840,7 @@ public sealed class Plugin : BasePlugin
         BoneCache.Remove(id);
         LookAtDanBaseByInstance.Remove(id);
         SouM41PostIkAxialRolls.Remove(id);
-        SouM41TransitionSettleFrames.Remove(id);
+        SouM41AxialReferences.Remove(id);
         StopSouM38FrontClip(id, "dormant-cleanup:" + reason);
         LastLookAtPrefixFrameByInstance.Remove(id);
         LastAxialLoopTypeByInstance.Remove(id);
@@ -1867,58 +1873,102 @@ public sealed class Plugin : BasePlugin
         }
     }
 
+    static NQ ToNumerics(Quaternion q) => new NQ(q.x, q.y, q.z, q.w);
+    static Quaternion ToUnity(NQ q) => new Quaternion(q.X, q.Y, q.Z, q.W);
+
     static void SouM41PostIkAxialRollPostfix()
     {
         try
         {
             CleanupDormantLookAtStatesAfterIk();
+            foreach (int id in new List<int>(SouM41AxialReferences.Keys))
+                if (!AnimationResourceByInstance.TryGetValue(id, out string? resource) ||
+                    !resource.Equals(SouM41AxialRollAnimationKey, StringComparison.OrdinalIgnoreCase))
+                    SouM41AxialReferences.Remove(id);
+
             if (!masterEnable.Value)
             {
-                SouM41TransitionSettleFrames.Clear();
-                return;
-            }
-            if (!TryGetCurrentLoopType(null!, 0, out int loopType, out string loopSource) || loopType != -1)
-            {
-                SouM41TransitionSettleFrames.Clear();
-                return;
-            }
-            if (!HasSexOneCurrentClipOutsideDSeries(out string clipSummary))
-            {
-                SouM41TransitionSettleFrames.Clear();
+                SouM41AxialReferences.Clear();
+                SouM41EnableStartPending = false;
                 return;
             }
 
+            // Sample the loop at the actual display-write point. No native-only skip frame:
+            // the transition frame itself is aligned to the entry reference.
+            bool loopKnown = TryGetCurrentLoopType(null!, 0, out int loopType, out _);
+            bool enabledNow = SouM41EnableStartPending;
+            SouM41EnableStartPending = false;
+            bool enableAtMinusOne = enabledNow && loopKnown && loopType == -1;
+            bool allowAxialCorrection = HasSexOneCurrentClipAllowingSouM41Hold(out _);
+            int now = Time.frameCount;
             foreach (var pair in AnimationResourceByInstance)
             {
                 int id = pair.Key;
-                bool skipTransitionFrame = SouM41TransitionSettleFrames.Remove(id);
-                if (!pair.Value.Equals(SouM41AxialRollAnimationKey, StringComparison.OrdinalIgnoreCase)) continue;
-                if (skipTransitionFrame)
-                {
-                    if (detailLogging.Value)
-                        LogSource.LogInfo(LogPrefix + $"[SOU-M41-TRANSITION] instance={id}; skipPostIkRollFrame=True; looptype={loopType}; clips={clipSummary}; nativePoseUsed=True.");
+                if (!pair.Value.Equals(SouM41AxialRollAnimationKey, StringComparison.OrdinalIgnoreCase) ||
+                    !LastLookAtPrefixFrameByInstance.TryGetValue(id, out int seen) || seen != now ||
+                    !LookAtDanBaseByInstance.TryGetValue(id, out Transform? bone) || bone == null)
                     continue;
-                }
-                if (!LookAtDanBaseByInstance.TryGetValue(id, out Transform? danBase) || danBase == null) continue;
 
-                // The matching LookAtPenis prefix restores this exact native rotation before
-                // the following frame's native/FinalIK solve. Do not use Euler angles here:
-                // multiplication preserves the existing shaft bend and adds only local-Z roll.
-                var state = new PostIkAxialRollState
+                int parentId = bone.parent != null ? bone.parent.GetInstanceID() : 0;
+                if (!SouM41AxialReferences.TryGetValue(id, out var reference) ||
+                    reference.Bone == null || reference.Bone.GetInstanceID() != bone.GetInstanceID() ||
+                    reference.ParentId != parentId)
                 {
-                    DanBase = danBase,
-                    NativeLocalRotation = danBase.localRotation
-                };
-                danBase.localRotation = state.NativeLocalRotation * Quaternion.Euler(0f, 0f, 180f);
-                SouM41PostIkAxialRolls[id] = state;
+                    reference = new SouM41AxialReferenceState { Bone = bone, ParentId = parentId };
+                    SouM41AxialReferences[id] = reference;
+                }
+                // IKProcAgain may have multiple instances in one frame. Never apply twice.
+                if (reference.ProcessedFrame == now) continue;
+                reference.ProcessedFrame = now;
+                if (!SouM41AxialMath.Normalize(ToNumerics(bone.localRotation), out var native))
+                    continue;
 
-                if (detailLogging.Value)
-                    LogSource.LogInfo(LogPrefix + $"[SOU-M41-AXIAL-ROLL] applied=True; instance={id}; animation={pair.Value}; looptype={loopType}; source={loopSource}; clips={clipSummary}; bone={TransformTag(danBase)}; axis=local-Z; degrees=180; timing=IKProcAgain.LateUpdate.Postfix.");
+                bool enteringMinusOne = loopKnown && reference.HasLoop &&
+                    reference.LastLoop != -1 && loopType == -1;
+                // Resource exit clears this state. Its first known loop observation therefore
+                // also covers entering sou_m_41 directly at -1 while the plugin stays enabled.
+                bool resourceEnteredAtMinusOne = loopKnown && !reference.HasLoop && loopType == -1;
+                if (loopKnown)
+                {
+                    if (loopType != -1) reference.Locked = false;
+                    reference.HasLoop = true;
+                    reference.LastLoop = loopType;
+                }
+
+                NQ output = native;
+                if (enteringMinusOne || enableAtMinusOne || resourceEnteredAtMinusOne)
+                {
+                    reference.Locked = true;
+                    reference.PreviousOutput = SouM41DefaultAxialReference;
+                    LogDetailInfo(LogPrefix + $"[SOU-M41-AXIAL-REFERENCE] instance={id}; lock=started; frame={now}; fixedReference=(0,0,0,1); pluginEnabledNow={enableAtMinusOne}; loopEnteredMinusOne={enteringMinusOne}; resourceEnteredAtMinusOne={resourceEnteredAtMinusOne}.");
+                }
+                // Keep tracking loop transitions while blocked, but do not write any display
+                // rotation or advance PreviousOutput through a D_ clip. Resume the preserved
+                // reference when D_ disappears if this -1 session is still active.
+                if (reference.Locked && allowAxialCorrection)
+                {
+                    // Transport last displayed twist to this frame's native forward.
+                    // This is a local-Z-only correction, even when X/Y aim changes.
+                    if (!SouM41AxialMath.Transport(reference.PreviousOutput, native, out output))
+                        continue;
+                    reference.PreviousOutput = output;
+                }
+
+                if (!SouM41AxialMath.Same(native, output))
+                {
+                    var written = ToUnity(output);
+                    SouM41PostIkAxialRolls[id] = new PostIkAxialRollState
+                    {
+                        DanBase = bone, NativeLocalRotation = bone.localRotation,
+                        WrittenLocalRotation = written
+                    };
+                    bone.localRotation = written;
+                }
             }
         }
         catch (Exception e)
         {
-            LogSource.LogWarning(LogPrefix + $"[SOU-M41-AXIAL-ROLL] Post-IK axial roll failed safely: {e.GetType().Name}: {e.Message}");
+            LogSource.LogWarning(LogPrefix + $"[SOU-M41-AXIAL-ROLL] Post-IK axial correction failed safely: {e.GetType().Name}: {e.Message}");
         }
     }
 
@@ -1927,7 +1977,10 @@ public sealed class Plugin : BasePlugin
         if (!SouM41PostIkAxialRolls.TryGetValue(id, out var old)) return;
         try
         {
-            if (old.DanBase != null)
+            // Preserve fresh animation input. Restore only while we still own the value,
+            // as in KeepLength; unconditional restoration can resurrect yesterday's aim.
+            if (old.DanBase != null &&
+                SouM41AxialMath.Same(ToNumerics(old.DanBase.localRotation), ToNumerics(old.WrittenLocalRotation)))
                 old.DanBase.localRotation = old.NativeLocalRotation;
         }
         catch (Exception e)
@@ -2393,7 +2446,7 @@ public sealed class Plugin : BasePlugin
         SouM41PostIkAxialRolls.Clear();
         LastLookAtPrefixFrameByInstance.Clear();
         NativeSettleRequiredLookAtInstances.Clear();
-        SouM41TransitionSettleFrames.Clear();
+        SouM41AxialReferences.Clear();
         SouM38FrontClips.Clear();
         AnimationByInstance.Clear();
         AnimationResourceByInstance.Clear();
@@ -2556,6 +2609,17 @@ public sealed class Plugin : BasePlugin
     {
         public Transform DanBase = null!;
         public Quaternion NativeLocalRotation;
+        public Quaternion WrittenLocalRotation;
+    }
+
+    sealed class SouM41AxialReferenceState
+    {
+        public Transform Bone = null!;
+        public int ParentId;
+        public bool HasLoop, Locked;
+        public int LastLoop;
+        public int ProcessedFrame = -1;
+        public NQ PreviousOutput;
     }
 
     sealed class FrameState
@@ -2600,6 +2664,45 @@ public sealed class Plugin : BasePlugin
         public Quaternion TopRotationBeforeCorrection;
         public Vector3 BaseScaleBeforeCorrection;
         public Vector3 TopScaleBeforeCorrection;
+    }
+}
+
+// Axial transport adapted from AC_KeepLength RollPolicy (MIT, lelin133; see THIRD_PARTY_NOTICES).
+// Pure managed math makes the forward-preservation invariant testable without Unity.
+internal static class SouM41AxialMath
+{
+    internal static bool Normalize(NQ q, out NQ result)
+    {
+        result = NQ.Identity;
+        float n = q.LengthSquared();
+        if (!float.IsFinite(n) || n < 1e-12f) return false;
+        result = NQ.Normalize(q);
+        return true;
+    }
+
+    internal static bool Same(NQ a, NQ b) => Normalize(a, out a) && Normalize(b, out b) &&
+        MathF.Abs(NQ.Dot(a, b)) >= 0.999999f;
+
+    static bool Align(NQ reference, NQ native, out NQ output)
+    {
+        output = native;
+        if (!Normalize(reference, out reference) || !Normalize(native, out native)) return false;
+        NQ delta = NQ.Conjugate(reference) * native;
+        float n = delta.Z * delta.Z + delta.W * delta.W;
+        if (n < 1e-8f) return false;
+        float scale = 1f / MathF.Sqrt(n);
+        NQ twist = new NQ(0f, 0f, delta.Z * scale, delta.W * scale);
+        output = NQ.Normalize(native * NQ.Conjugate(twist));
+        return true;
+    }
+
+    internal static bool Transport(NQ reference, NQ native, out NQ output)
+    {
+        if (Align(reference, native, out output)) return true;
+        if (!Normalize(reference, out reference) || !Normalize(native, out native)) return false;
+        // Opposite forward axes have no unique shortest swing. Preserve reference up to
+        // choose a deterministic half swing, using the same fallback as KeepLength.
+        return Align(NQ.Normalize(reference * new NQ(0f, 1f, 0f, 0f)), native, out output);
     }
 }
 
