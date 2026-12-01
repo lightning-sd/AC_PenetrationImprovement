@@ -103,11 +103,21 @@ A proxy MeshRenderer displays the output using the source materials and property
 
 ## sou_m_41 and state restoration
 
-PostIkAxialRollState separately stores the root quaternion before roll and applies nativeRotation * Quaternion.Euler(0,0,180). The next LookAt Prefix restores it first, so female IK consumes male target transforms without the display roll. This does not freeze the female skeleton.
+sou_m_41 axial holding runs after IKProcAgain.LateUpdate. The dedicated Idle half turn has been removed. Active clips have weight greater than 0.0001. Enabling the plugin queues a start request without touching Unity transforms in the config callback. At the next Post-IK callback, if the current resource is sou_m_41 and LoopType=-1, holding starts from (0,0,0,1). Later frames follow the previous output until a known non--1 LoopType or resource exit. The existing known non--1 to -1 trigger is retained.
+
+This test build uses the fixed parent-local identity quaternion (0,0,0,1). Entry-time capture of the final visible rotation has been removed. Resource exit, bone/parent replacement, dormant cleanup, or master disable clears the running holding state; the fixed reference remains unchanged.
+
+Entering sou_m_41 from another resource with the first known LoopType=-1 also starts holding immediately. This is detected from the new session's first known loop observation, and also allows recovery after skeleton replacement or dormant cleanup. Enable, loop-transition, and resource-entry conditions in the same frame initialize the reference once; subsequent frames do not reset it.
+
+Within that resource session, any known non--1 LoopType changing to -1 starts axial holding immediately on the transition frame, seeded from the fixed identity reference. Later frames use the previous output. Following AC_KeepLength RollPolicy.TransportTwist, the local-Z twist of inverse(reference)*native is removed by right multiplication. This preserves native forward and parent motion instead of copying reference X/Y or freezing an Euler Z value. Antiparallel forward axes use the reference up axis for a deterministic fallback. No additional Idle half turn is stacked while holding. Holding ends on a known non--1 LoopType or resource exit. The old OrgasmM_OUT/Drop, LookAt target loss, and LoopType skip-frame guards have been removed.
+
+PostIkAxialRollState stores both pre-display and written rotations. The next LookAt Prefix restores only if the current value still matches the plugin write, preserving fresh animation input. Female IK consumes targets without this display correction. Each instance is processed once per frame even with multiple IKProcAgain callbacks.
+
+Any active female clip containing case-sensitive D_ blocks stable axial holding from writing a rotation. Loop tracking continues while the previous holding output is preserved. Holding resumes when D_ disappears if the same -1 session is still active. No active clip also prevents holding writes. This gate does not change the existing ordinary vaginal correction branch.
 
 FrameState stores target/helper snapshots, male rotation/scale snapshots, and length endpoints per LookAt instance. These belong to the current continuous solving sequence and must not be written back after an actor has been absent.
 
-LastLookAtPrefixFrameByInstance tracks participation by frame. After IKProcAgain, instances absent from the current frame are cleaned up and marked to receive a native settling frame on return. If IKProcAgain also stopped during the absence, the returning Prefix detects a frame gap or changed Transform identity, discards old snapshots without restoring the old quaternion, and lets the game solve independently for one frame. Resource and LoopType transitions also have their own settling-frame guards.
+LastLookAtPrefixFrameByInstance tracks participation by frame. After IKProcAgain, absent instances are cleaned up and marked for a native settling frame on return. If IKProcAgain also stopped, the returning Prefix detects a frame gap or changed Transform identity and discards old snapshots without restoring the old quaternion. Existing length-branch transition guards for other actions remain in place.
 
 Unity scene changes are detected by polling a scene signature. UnityAction scene events are not used because of delegate compatibility issues in this IL2CPP environment.
 
