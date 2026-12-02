@@ -1,4 +1,4 @@
-# 实现机制（1.0.0）
+# 实现机制（1.0.1）
 
 简体中文 | [English](IMPLEMENTATION.en.md)
 
@@ -74,7 +74,7 @@ ApplyBaseY 用参考点在根部局部空间的 X/Z 方向修正根部 Y 角，�
 | sou_m_24 | 普通阴道路径的固定 Y 偏移、额外 Z 偏移与半幅弯曲上限 |
 | sou_m_33 | 独立阴道目标基准和 26° 弯曲基准 |
 | sou_m_04、sou_m_79 | 当前普通区域路径；旧专用试验不启用 |
-| sou_m_57 | 普通修正保留，跳过末尾根部局部 Z 清零 |
+| sou_m_57 | 普通修正保留，跳过末尾根部局部 Z 清零及 FinalIK 后的单位参考轴向对齐 |
 | hou_m_04、hou_m_16、hou_m_23、hou_m_12 | 跳过区域修正，仅走专用根部局部 Z 清零 |
 
 专用长度分支通过 HScene->_hActorAll->HActor(Sex=0)->Animator 查找 cf_j_dan101_00 与 cf_j_dan109_00。女性参考通过 Sex=1 Animator 查找 k_f_head_00 或 k_f_kokan_00。它与普通分支的 LookAt 字段取骨路径不同。
@@ -97,19 +97,15 @@ SouM38FrontClipDisplay 从男性 Human.gameObject 调用 GetComponentsInChildren
 
 输出网格由代理 MeshRenderer 显示，沿用材质和属性块；源渲染器通过 forceRenderingOff 隐藏，原 sharedMesh 不修改。退出条件、对象变化、异常或场景结束时销毁代理及临时 Mesh，并恢复源渲染器先前的 forceRenderingOff。它是显示层裁切，不修改骨骼长度或碰撞体。
 
-## sou_m_41 与状态恢复
+## 已识别 H 动画的轴向对齐与状态恢复
 
-sou_m_41 的轴向保持在 IKProcAgain.LateUpdate 后执行。Idle 专属 180° 滚转已删除；有效 Clip 的权重阈值为 0.0001。开启插件的配置回调只记录待启动标记，不操作 Unity 骨骼；下一次 Post-IK 消费该标记，若当前为 sou_m_41 且 LoopType=-1，立即以固定参考 (0,0,0,1) 启动保持。之后每帧使用上一帧输出，直到 LoopType 变为其他已知值或退出资源。其他已知 LoopType → -1 的启动条件继续保留。
+1.0.1 起，sou_m_57 排除在最终显示层轴向对齐之外，其余已识别 H 动画继续使用以下流程。该排除仅针对轴向对齐，不关闭 sou_m_57 的普通区域修正。
 
-当前测试版固定使用父级局部坐标系中的单位四元数 (0,0,0,1) 作为轴向参考，已移除进入 sou_m_41 时自动采集最终可见旋转的逻辑。退出资源、骨骼/父骨骼变化、离场清理或关闭总开关时清除运行中的逐帧保持状态；固定参考本身不变。
+所有已识别的 H 动画共用 PostIkAxialAlignmentPostfix，在 IKProcAgain.LateUpdate 后逐帧执行。总开关开启、LookAt 实例已关联标准资源 ID（如 sou_m_*、hou_m_*）或已识别 3P 资源，且当帧 LookAt Prefix 提供有效 danBase 时，执行显示层轴向对齐。该处理不读取 LoopType 或女性 Clip，也没有 D_、Idle、TopStick、LookAt 目标、区域开关等额外门控。普通区域与长度分支仍遵守各自原有开关和条件。
 
-从其他动画直接进入 sou_m_41 且第一个可读 LoopType 为 -1 时，也会立即启动固定参考保持。实现上以新资源会话的首次已知 LoopType 观测识别，骨架重建或离场清理后也可重新启动；同帧的插件开启、LoopType 切换、资源进入条件合并为一次初始化，后续不会每帧重置参考。
+每帧使用父级局部坐标系中的单位四元数 (0,0,0,1)，调用 AxialAlignmentMath.Transport(reference,native,out output)。算法沿用 AC_KeepLength 的轴向分解：从 inverse(reference)*native 提取本地 Z twist，再从 native 右乘移除，保留本帧原生 forward 和父级运动。不将骨骼完整旋转赋为单位四元数，不保存上一帧输出作为参考。反向指向沿用参考 up 轴选择回退分支。
 
-在同一次 sou_m_41 会话内，检测到任意已知非 -1 LoopType → -1，立即在该帧从固定单位四元数参考提取轴向朝向；后续使用上一帧输出作为参考。该过程采用 AC_KeepLength 的 RollPolicy.TransportTwist 思路：从 inverse(reference)*native 中分解本地 Z twist，再从 native 右乘移除它。仅更改绕当前指向轴的旋转，保留每帧 native 的 forward 和父级运动；不直接复制参考的 X/Y，也不将 Euler Z 固定为某个数值。反向指向使用参考 up 轴确定回退分支。保持期间不再额外叠加 Idle 180°，直到 LoopType 变为其他已知值或退出资源。旧的 OrgasmM_OUT/Drop、LookAt 目标丢失及 LoopType 跳帧保护已移除。
-
-PostIkAxialRollState 保存显示修正前后的根部旋转。下次 LookAt Prefix 仅在当前旋转仍等于上次写入值时恢复快照，避免覆盖刚更新的原生动画输入；女性 IK 消费的目标不携带该显示层改动。每个实例每帧只执行一次显示修正，防止多个 IKProcAgain 重复调用。
-
-任一有效女性 Clip 含大小写敏感的 D_ 时，轴向参考保持不写入旋转。阻断期间继续追踪 LoopType，但冻结上一帧保持参考；D_ 消失且仍处于同一次 -1 时，恢复轴向保持。读不到有效 Clip 时也不写入轴向保持修正。该阻断不改变通用阴道分支的既有处理。
+PostIkAxialAlignmentState 保存修正前后的旋转，仅用于下一次 LookAt Prefix 撤销插件仍拥有的临时显示改动。当前旋转仍等于插件写入值时才恢复，避免覆盖新动画输入。LastAxialDisplayFrameByBone 仅保存物理骨骼 ID 对应的处理帧号，防止多实例或多个 IKProcAgain 在同帧重复对齐。离场、骨骼更换及场景结束沿用已有状态清理；女性 IK 在最终显示修正前完成。
 
 FrameState 按 LookAt 实例记录目标、helper、男性旋转/缩放和长度端点快照；这些数据只属于当前连续求解过程，不能跨离场间隔重新写回。
 
