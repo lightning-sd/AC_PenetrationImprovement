@@ -4,6 +4,14 @@ English | [简体中文](HISTORY.cn.md)
 
 Public releases start at **1.0.0**. This document consolidates the pre-release README and CHANGELOG files by topic, preserving the reasons behind the design decisions. Current behavior is described in README.en.md and src/IMPLEMENTATION.en.md. Experimental version numbers are not used as public release numbers.
 
+## 1.0.1
+
+- Align axial roll to the fixed identity reference (0,0,0,1) every frame after FinalIK while preserving native aim.
+- Cover recognized standard H and 3P animations without LoopType, female Clip, or transition-trigger requirements.
+- Exclude sou_m_57 from final axial alignment while retaining its other existing corrections.
+
+## Pre-release development record
+
 | Stage | Work performed | Current outcome |
 | --- | --- | --- |
 | Target identification | Investigated LookAt data structures and tested spatial-distance guesses for 3P targets | Spatial guessing was discontinued in favor of normalization when resources load |
