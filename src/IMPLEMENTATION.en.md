@@ -72,11 +72,10 @@ The 3p_m2f_00_* family also receives a cross-table scan: if the family contains 
 | tok_m_30 | Dynamic length compensation in LoopType 0/1/2 with oral Enable on; resets root local Z only in 1/2 |
 | hou_m_52 | LoopType 0/1/2, or -1 while a current female clip contains S_Orgasm_IN/M_Orgasm_IN; uses oral Enable/Size |
 | sou_m_38 | TopStick with a target resolved as vaginal; uses vaginal Enable/Size, dynamic length compensation, and front clipping |
-| sou_m_41 | LoopType=-1 with valid current female clips outside the D_ series; adds 180° local-Z roll after FinalIK |
 | sou_m_24 | Fixed Y offset, extra Z offset, and half the bending limit within the standard vaginal path |
 | sou_m_33 | Separate vaginal target baseline and 26° bending baseline |
 | sou_m_04, sou_m_79 | Current standard region path; older dedicated experiments are inactive |
-| sou_m_57 | Retains standard correction but skips the final root local-Z reset |
+| sou_m_57 | Retains standard correction but skips both the final root local-Z reset and post-FinalIK identity-reference axial alignment |
 | hou_m_04, hou_m_16, hou_m_23, hou_m_12 | Skip region corrections and use only the dedicated root local-Z reset |
 
 Dedicated length branches find cf_j_dan101_00 and cf_j_dan109_00 through HScene->_hActorAll->HActor(Sex=0)->Animator. Female references are k_f_head_00 or k_f_kokan_00 under the Sex=1 Animator. This differs from reading the LookAt fields in the standard branch.
@@ -101,19 +100,15 @@ After BakeMesh each frame, the native tip position before extension defines the 
 
 A proxy MeshRenderer displays the output using the source materials and property blocks. The original renderer is hidden with forceRenderingOff; its sharedMesh is not modified. On exit, object changes, exceptions, or scene teardown, the proxy and temporary meshes are destroyed and the source's previous forceRenderingOff value is restored. This is display-level clipping; it does not modify bone lengths or colliders.
 
-## sou_m_41 and state restoration
+## Axial alignment and restoration for recognized H animations
 
-sou_m_41 axial holding runs after IKProcAgain.LateUpdate. The dedicated Idle half turn has been removed. Active clips have weight greater than 0.0001. Enabling the plugin queues a start request without touching Unity transforms in the config callback. At the next Post-IK callback, if the current resource is sou_m_41 and LoopType=-1, holding starts from (0,0,0,1). Later frames follow the previous output until a known non--1 LoopType or resource exit. The existing known non--1 to -1 trigger is retained.
+Starting with 1.0.1, sou_m_57 is excluded from final display axial alignment. Other recognized H animations use the process below. This exclusion does not disable ordinary region corrections for sou_m_57.
 
-This test build uses the fixed parent-local identity quaternion (0,0,0,1). Entry-time capture of the final visible rotation has been removed. Resource exit, bone/parent replacement, dormant cleanup, or master disable clears the running holding state; the fixed reference remains unchanged.
+PostIkAxialAlignmentPostfix aligns every recognized H action after IKProcAgain.LateUpdate. With the master switch enabled, an instance associated with a standard resource (such as sou_m_* or hou_m_*) or a recognized 3P resource qualifies when its LookAt Prefix supplies a valid danBase in the current frame. There are no LoopType, female Clip, D_, Idle, TopStick, LookAt-target, or region-toggle gates for this final display alignment. Existing region and length branches retain their own switches and conditions.
 
-Entering sou_m_41 from another resource with the first known LoopType=-1 also starts holding immediately. This is detected from the new session's first known loop observation, and also allows recovery after skeleton replacement or dormant cleanup. Enable, loop-transition, and resource-entry conditions in the same frame initialize the reference once; subsequent frames do not reset it.
+Each frame calls AxialAlignmentMath.Transport(reference,native,out output) with parent-local identity (0,0,0,1). Following AC_KeepLength, it removes the local-Z twist of inverse(reference)*native by right multiplication, preserving native forward and parent motion. The whole rotation is never replaced with identity, and previous outputs are not references. Opposite directions use reference up for the fallback.
 
-Within that resource session, any known non--1 LoopType changing to -1 starts axial holding immediately on the transition frame, seeded from the fixed identity reference. Later frames use the previous output. Following AC_KeepLength RollPolicy.TransportTwist, the local-Z twist of inverse(reference)*native is removed by right multiplication. This preserves native forward and parent motion instead of copying reference X/Y or freezing an Euler Z value. Antiparallel forward axes use the reference up axis for a deterministic fallback. No additional Idle half turn is stacked while holding. Holding ends on a known non--1 LoopType or resource exit. The old OrgasmM_OUT/Drop, LookAt target loss, and LoopType skip-frame guards have been removed.
-
-PostIkAxialRollState stores both pre-display and written rotations. The next LookAt Prefix restores only if the current value still matches the plugin write, preserving fresh animation input. Female IK consumes targets without this display correction. Each instance is processed once per frame even with multiple IKProcAgain callbacks.
-
-Any active female clip containing case-sensitive D_ blocks stable axial holding from writing a rotation. Loop tracking continues while the previous holding output is preserved. Holding resumes when D_ disappears if the same -1 session is still active. No active clip also prevents holding writes. This gate does not change the existing ordinary vaginal correction branch.
+PostIkAxialAlignmentState stores pre-write and written rotations solely to undo a display edit at the next LookAt Prefix while that edit is still owned, preserving fresh animation input. LastAxialDisplayFrameByBone stores frame numbers by physical bone ID to prevent duplicate alignment from aliases or multiple IKProcAgain callbacks. Dormant, identity-change, and scene cleanup remain in place. Female IK completes before the final display write.
 
 FrameState stores target/helper snapshots, male rotation/scale snapshots, and length endpoints per LookAt instance. These belong to the current continuous solving sequence and must not be written back after an actor has been absent.
 
@@ -127,5 +122,6 @@ Detail Logging controls routine diagnostics. Animation ID Diagnostic retains Set
 
 Reflection accesses internal game fields. When adding compatibility logic, retain meaningful exception context. Do not treat cached snapshots as a fixed reference pose or confuse LookAt-field bone lookup with HActor Animator lookup. Keep future runtime functionality in Plugin.cs and retain the three angle defaults of 40/20/20.
 
-Recommended in-game regression checks: all three standard targets and sliders; 3P 00/09; each dedicated resource; sou_m_41 with LoopType other than -1 -> an animation without a male actor -> sou_m_41 at LoopType=-1 Idle; D_ clip blocking; scene changes; and restoration when the master switch is toggled. Compilation does not replace these runtime checks.
+Recommended in-game regression checks: all three standard targets and sliders; 3P 00/09; each dedicated resource. Compilation does not replace these runtime checks.
+
 
