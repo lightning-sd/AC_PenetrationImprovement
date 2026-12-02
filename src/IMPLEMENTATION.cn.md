@@ -70,7 +70,6 @@ ApplyBaseY 用参考点在根部局部空间的 X/Z 方向修正根部 Y 角，�
 | tok_m_30 | LoopType 0/1/2 且口腔 Enable 开启时动态长度补偿；仅 1/2 清零根部局部 Z |
 | hou_m_52 | LoopType 0/1/2，或 -1 且女性当前 clip 包含 S_Orgasm_IN/M_Orgasm_IN；使用口腔 Enable/Size |
 | sou_m_38 | TopStick 且目标解析为阴道，使用阴道 Enable/Size、动态长度补偿及前端裁切 |
-| sou_m_41 | LoopType=-1 且女性当前有效 clip 不属于 D_ 系列时，FinalIK 后追加局部 Z 180° |
 | sou_m_24 | 普通阴道路径的固定 Y 偏移、额外 Z 偏移与半幅弯曲上限 |
 | sou_m_33 | 独立阴道目标基准和 26° 弯曲基准 |
 | sou_m_04、sou_m_79 | 当前普通区域路径；旧专用试验不启用 |
@@ -119,5 +118,5 @@ Detail Logging 控制常规诊断；Animation ID Diagnostic 保持 SetData 元�
 
 反射用于读取游戏内部字段。新增兼容逻辑应保存实际异常上下文；不要把缓存快照当作固定姿态，也不要混淆普通 LookAt 字段与 HActor Animator 的取骨来源。后续功能继续在 Plugin.cs 内实现，保持三个角度默认值为 40/20/20。
 
-建议游戏内回归：三个普通目标及滑块、3P 00/09、各专用资源、sou_m_41 非 -1→无男性动作→sou_m_41 -1 Idle、D_ clip 阻断、切场景和总开关恢复。编译验证不能替代这些运行时检查。
+建议游戏内回归：三个普通目标及滑块、3P 00/09、各专用资源。编译验证不能替代这些运行时检查。
 
