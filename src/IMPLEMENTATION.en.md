@@ -1,4 +1,4 @@
-# Implementation details (1.0.0)
+# Implementation details (1.0.1)
 
 English | [简体中文](IMPLEMENTATION.cn.md)
 
