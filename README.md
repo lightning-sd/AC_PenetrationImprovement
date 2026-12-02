@@ -2,7 +2,7 @@
 
 English | [简体中文](README.cn.md)
 
-A BepInEx 6 IL2CPP plugin for Aicomi. Version **1.0.0**.
+A BepInEx 6 IL2CPP plugin for Aicomi. Version **1.0.1**.
 
 Improves penile alignment, bending, and clipping in selected H animations, and addresses animation-specific length, rotation, and leftover-pose issues after transitions. Results can vary with character proportions, body models, and other pose-modifying plugins.
 
